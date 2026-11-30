@@ -136,7 +136,17 @@ function paymentStatement(db, p) {
     INSERT INTO payments (
       id,member_id,payment_date,amount,category,method,period_label,payment_type,
       receiver,note,recorded_at,proof_name,proof_type,proof_key,updated_at
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
+    )
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP
+    WHERE ? <= MAX(
+      0,
+      COALESCE((
+        SELECT COALESCE(a.adjusted_cost, m.total_cost)
+        FROM members m LEFT JOIN member_cost_adjustments a ON a.member_id = m.id
+        WHERE m.id = ?
+      ), 0) - COALESCE((SELECT SUM(amount) FROM payments WHERE member_id = ? AND id <> ?), 0),
+      COALESCE((SELECT amount FROM payments WHERE id = ? AND member_id = ?), 0)
+    )
     ON CONFLICT(id) DO UPDATE SET
       member_id=excluded.member_id, payment_date=excluded.payment_date,
       amount=excluded.amount, category=excluded.category, method=excluded.method,
@@ -147,7 +157,8 @@ function paymentStatement(db, p) {
   `).bind(
     p.id, p.memberId, p.date, p.amount, p.category, p.method, p.period,
     p.paymentType, p.receiver, p.note, p.timestamp, p.proofName || null,
-    p.proofType || null, p.proofPath || null
+    p.proofType || null, p.proofPath || null,
+    p.amount, p.memberId, p.memberId, p.id, p.id, p.memberId
   );
 }
 
@@ -296,7 +307,8 @@ async function mutate(request, env) {
       case "payment-upsert": {
         const payment = validatePayment(body.payment || {});
         const existing = await env.DB.prepare("SELECT proof_key FROM payments WHERE id = ?").bind(payment.id).first();
-        await paymentStatement(env.DB, payment).run();
+        const saved = await paymentStatement(env.DB, payment).run();
+        if (!saved.meta?.changes) return badRequest("Nominal pembayaran melebihi batas berdasarkan Total Biaya Disesuaikan.");
         if (existing?.proof_key && existing.proof_key !== payment.proofPath) {
           await env.PROOFS.delete(existing.proof_key).catch((error) => console.error("r2_cleanup_error", error));
         }

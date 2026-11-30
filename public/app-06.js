@@ -3,13 +3,61 @@
       const q=el("paymentSearch").value.trim().toLowerCase();const rows=[...state.payments].sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.timestamp).localeCompare(String(a.timestamp))).filter(p=>{const m=state.members.find(x=>x.id===p.memberId);return [p.id,m?.nama,m?.noRumah,p.receiver,p.method,p.category].join(" ").toLowerCase().includes(q)});
       el("paymentRows").innerHTML=rows.length?rows.map(p=>{const m=state.members.find(x=>x.id===p.memberId),category=isCustomPayment(p)?"Custom Pembayaran":"Cicilan",proofTitle=p.proofPath||p.proofName||"";return `<tr><td>${esc(p.date)}</td><td><strong>${esc(m?.nama||"Anggota dihapus")}</strong><br><small>Rumah ${esc(m?.noRumah||"-")}</small></td><td>${esc(p.id)}</td><td><span class="status ${category==="Custom Pembayaran"?"partial":"paid"}">${esc(category)}</span></td><td>${p.period?esc(p.period):"<span class='badge'>Belum penuh</span>"}</td><td class="money"><strong>${rupiah(p.amount)}</strong></td><td>${esc(p.method)}</td><td class="hide-mobile">${esc(p.receiver)}</td><td>${p.proofName?`<button class="btn small" data-action="view-proof" data-id="${esc(p.id)}" title="${esc(proofTitle)}">Lihat Bukti</button>`:"<span class='badge'>Belum ada</span>"}</td><td><button class="btn small primary" data-action="receipt" data-id="${esc(p.id)}">Kirim Kwitansi</button></td><td><div class="actions"><button class="btn small" data-action="edit-payment" data-id="${esc(p.id)}">Ubah</button><button class="btn small danger" data-action="delete-payment" data-id="${esc(p.id)}">Hapus</button></div></td></tr>`}).join(""):"<tr><td class='empty' colspan='11'>Belum ada transaksi pembayaran.</td></tr>";
     }
-    function refreshPaymentMembers(selected=""){const active=state.members.filter(m=>m.aktif!=="Tidak");el("paymentMember").innerHTML='<option value="">Pilih anggota</option>'+active.map(m=>`<option value="${esc(m.id)}" ${m.id===selected?"selected":""}>Rumah ${esc(m.noRumah)} - ${esc(m.nama)}</option>`).join("");updateBalanceNote();}
+    function refreshPaymentMembers(selected=""){const active=state.members.filter(m=>m.aktif!=="Tidak"||m.id===selected);el("paymentMember").innerHTML='<option value="">Pilih anggota</option>'+active.map(m=>`<option value="${esc(m.id)}" ${m.id===selected?"selected":""}>Rumah ${esc(m.noRumah)} - ${esc(m.nama)}</option>`).join("");updateBalanceNote();}
     function refreshPlanMembers(selected=""){const active=state.members.filter(m=>m.aktif!=="Tidak"),options=active.map(m=>`<option value="${esc(m.id)}" ${m.id===selected?"selected":""}>Rumah ${esc(m.noRumah)} - ${esc(m.nama)}</option>`).join("");const currentFilter=el("planMemberFilter").value;el("planMember").innerHTML='<option value="">Pilih anggota</option>'+options;el("planMemberFilter").innerHTML='<option value="">Semua anggota</option>'+active.map(m=>`<option value="${esc(m.id)}">Rumah ${esc(m.noRumah)} - ${esc(m.nama)}</option>`).join("");if(active.some(m=>m.id===currentFilter))el("planMemberFilter").value=currentFilter;updatePlanBalanceNote();}
-    function updateBalanceNote(){const id=el("paymentMember").value,editId=el("paymentEditId").value,m=state.members.find(x=>x.id===id),category=el("paymentCategory").value==="Custom Pembayaran"?"Custom Pembayaran":"Cicilan";el("paymentPeriodGroup").hidden=false;if(!m){el("paymentPeriod").value="";el("paymentBalanceNote").textContent="Pilih anggota untuk melihat sisa tagihan dan akumulasi periode.";return;}const amount=Number(el("paymentAmount").value||0),paidBefore=paymentTotalFor(id,editId),remaining=Math.max(0,Number(m.totalBiaya)-paidBefore),allocations=planAllocations(editId),next=state.plans.filter(p=>p.memberId===id).sort((a,b)=>Number(a.sequence)-Number(b.sequence)).find(p=>(allocations.get(p.id)?.remaining||0)>0),suggested=next?(allocations.get(next.id)?.original||next.amount||0):0,period=paymentPeriodPreview(id,amount,editId),afterProfile=allocationProfile(id,paidBefore+amount),excessAfter=afterProfile.tailCredit;el("paymentPeriod").value=period;if(amount>0){const remainingAfter=Math.max(0,remaining-amount),periodText=period?` melunasi periode ${period}`:" belum melunasi satu periode penuh",excessText=excessAfter>0?` Sisa lebih bayar ${rupiah(excessAfter)} mengurangi cicilan paling akhir.`:"";el("paymentBalanceNote").textContent=remainingAfter>0?`${category} ${rupiah(amount)}${periodText}.${excessText} Sisa pokok menjadi ${rupiah(remainingAfter)}; nominal cicilan dasar tetap ${rupiah(m.nominalAngsuran)}.`:`${category} ${rupiah(amount)} melunasi seluruh sisa tagihan.`;}else{const currentExcess=downPaymentFor(id,editId),excessText=currentExcess>0?` Sisa lebih bayar saat ini ${rupiah(currentExcess)} sudah mengurangi cicilan paling akhir.`:"";el("paymentBalanceNote").textContent=`Sisa tagihan: ${rupiah(remaining)}.${excessText}${next?` Pembayaran penuh berikutnya adalah periode ke-${next.sequence}: ${rupiah(suggested)}.`:" Semua periode telah terpenuhi."}`;}}
-    function updatePlanBalanceNote(){const memberId=el("planMember").value,editId=el("planEditId").value,m=state.members.find(x=>x.id===memberId);if(!m){el("planBalanceNote").textContent="Pilih anggota untuk melihat kontrol rencana.";return;}const planned=state.plans.filter(p=>p.memberId===memberId&&p.id!==editId).reduce((s,p)=>s+Number(p.amount||0),0),available=Math.max(0,Number(m.totalBiaya)-planned);el("planBalanceNote").textContent=`Total Biaya ${rupiah(m.totalBiaya)}. Sudah direncanakan (di luar baris ini) ${rupiah(planned)}. Nominal yang masih dapat direncanakan ${rupiah(available)}.`;}
+    function updateBalanceNote() {
+      const id = el("paymentMember").value;
+      const editId = el("paymentEditId").value;
+      const member = state.members.find(item => item.id === id);
+      const note = el("paymentBalanceNote");
+      el("paymentPeriodGroup").hidden = false;
+      if (!member) {
+        el("paymentPeriod").value = "";
+        note.textContent = "Pilih anggota untuk melihat biaya disesuaikan dan sisa tagihan.";
+        return;
+      }
+
+      const amount = Number(el("paymentAmount").value || 0);
+      const adjustedCost = scheduledObligation(member);
+      const paidBefore = paymentTotalFor(id, editId);
+      const remaining = Math.max(0, adjustedCost - paidBefore);
+      const limit = paymentAmountLimit(member, editId);
+      const period = paymentPeriodPreview(id, amount, editId);
+      const amounts = `Total Biaya Disesuaikan ${rupiah(adjustedCost)}. Total Kewajiban Awal (Biaya Awal) ${rupiah(initialMemberCost(member))}.`;
+      el("paymentPeriod").value = period;
+
+      if (amount > limit) {
+        note.textContent = `${amounts} Sisa tagihan ${rupiah(remaining)}. Maksimal pembayaran ${rupiah(limit)}.`;
+        return;
+      }
+      if (amount > 0) {
+        const remainingAfter = Math.max(0, remaining - amount);
+        const paidAfter = paidBefore + amount;
+        const credit = partialInstallmentCredit(paidAfter, adjustedCost, allocationProfile(id, paidAfter).tailCredit);
+        const periods = period ? ` Periode ${period} lunas.` : "";
+        const creditNote = credit > 0 ? ` Pembayaran sebagian ${rupiah(credit)} mengurangi cicilan terakhir.` : "";
+        note.textContent = `${amounts}${periods}${creditNote} Sisa tagihan setelah transaksi ${rupiah(remainingAfter)}.`;
+        return;
+      }
+      note.textContent = `${amounts} Sisa tagihan ${rupiah(remaining)}.`;
+    }
+    function updatePlanBalanceNote() {
+      const memberId = el("planMember").value;
+      const editId = el("planEditId").value;
+      const member = state.members.find(item => item.id === memberId);
+      const note = el("planBalanceNote");
+      if (!member) {
+        note.textContent = "Pilih anggota untuk melihat kontrol rencana.";
+        return;
+      }
+      const adjustedCost = scheduledObligation(member);
+      const planned = state.plans.filter(plan => plan.memberId === memberId && plan.id !== editId)
+        .reduce((sum, plan) => sum + Number(plan.amount || 0), 0);
+      note.textContent = `Total Biaya Disesuaikan ${rupiah(adjustedCost)}. Total Kewajiban Awal (Biaya Awal) ${rupiah(initialMemberCost(member))}. Sudah direncanakan di luar baris ini ${rupiah(planned)}. Nominal yang masih dapat direncanakan ${rupiah(Math.max(0, adjustedCost - planned))}.`;
+    }
 
     function openMember(id=""){
-      el("memberForm").reset();el("memberEditId").value=id;el("memberActive").value="Ya";el("memberPlanType").value="Tetap";el("memberDue").value="10";const m=state.members.find(x=>x.id===id);el("memberDialogTitle").textContent=m?"Ubah Anggota":"Tambah Anggota";if(m){el("memberName").value=m.nama;el("memberHouse").value=m.noRumah;el("memberPhone").value=m.noHp;el("memberTarget").value=m.totalBiaya;el("memberInstallment").value=m.nominalAngsuran;el("memberTerm").value=m.lamaAngsuran;el("memberPlanType").value=m.planType||defaultPlanType(m);el("memberDue").value=installmentDate(m);el("memberNote").value=m.catatan;el("memberActive").value=m.aktif||"Ya";}el("memberDialog").showModal();
+      el("memberForm").reset();el("memberEditId").value=id;el("memberActive").value="Ya";el("memberPlanType").value="Tetap";el("memberDue").value="10";const m=state.members.find(x=>x.id===id);el("memberDialogTitle").textContent=m?"Ubah Anggota":"Tambah Anggota";if(m){el("memberName").value=m.nama;el("memberHouse").value=m.noRumah;el("memberPhone").value=m.noHp;el("memberTarget").value=initialMemberCost(m);el("memberInstallment").value=m.nominalAngsuran;el("memberTerm").value=m.lamaAngsuran;el("memberPlanType").value=m.planType||defaultPlanType(m);el("memberDue").value=installmentDate(m);el("memberNote").value=m.catatan;el("memberActive").value=m.aktif||"Ya";}el("memberTarget").disabled=Boolean(m?.costAdjustment);el("memberAdjustedCostGroup").hidden=!m?.costAdjustment;el("memberAdjustedCost").textContent=m?rupiah(scheduledObligation(m)):"";el("memberDialog").showModal();
     }
     function openPlan(id=""){
       el("planForm").reset();el("planEditId").value=id;const plan=state.plans.find(x=>x.id===id),preferred=plan?.memberId||el("planMemberFilter").value;refreshPlanMembers(preferred);el("planMember").disabled=Boolean(plan);el("planDialogTitle").textContent=plan?"Ubah Rencana Cicilan":"Tambah Cicilan Custom";if(plan){el("planSequence").value=plan.sequence;el("planType").value=plan.type;el("planDueMonth").value=monthKey(plan.dueMonth)||addMonths(DEFAULT_PROGRAM_START_MONTH,Number(plan.sequence)-1);el("planDue").value=plan.dueLabel;el("planAmount").value=plan.amount;el("planNote").value=plan.note||"";}else{const m=state.members.find(x=>x.id===preferred),sequence=state.plans.filter(p=>p.memberId===preferred).length+1;el("planSequence").value=sequence;el("planType").value=m?.planType||"Custom";el("planDueMonth").value=addMonths(DEFAULT_PROGRAM_START_MONTH,sequence-1);el("planDue").value=m?.tanggalAngsuran||"";}updatePlanBalanceNote();el("planDialog").showModal();

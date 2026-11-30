@@ -31,7 +31,7 @@
         <div class="form-group"><label for="memberName">Nama *</label><input id="memberName" required></div>
         <div class="form-group"><label for="memberHouse">No. Rumah *</label><input id="memberHouse" required></div>
         <div class="form-group"><label for="memberPhone">No. HP</label><input id="memberPhone" inputmode="tel"></div>
-        <div class="form-group"><label for="memberTarget">Total Biaya *</label><input id="memberTarget" type="number" min="1" step="1" required></div>
+        <div class="form-group"><label for="memberTarget">Total Biaya Awal *</label><input id="memberTarget" type="number" min="1" step="1" required></div><div class="form-group" id="memberAdjustedCostGroup" hidden><label>Total Biaya Disesuaikan</label><output id="memberAdjustedCost"></output></div>
         <div class="form-group"><label for="memberInstallment">Nominal Angsuran</label><input id="memberInstallment" type="number" min="0" step="1"></div>
         <div class="form-group"><label for="memberTerm">Lama Angsuran</label><input id="memberTerm" placeholder="Contoh: 24 Bulan"></div>
         <div class="form-group"><label for="memberPlanType">Jenis Angsuran</label><select id="memberPlanType"><option value="Tetap">Tetap</option><option value="Custom">Custom</option><option value="Bayar Penuh">Bayar Penuh</option></select><small>Custom memungkinkan nominal berbeda pada setiap periode.</small></div>

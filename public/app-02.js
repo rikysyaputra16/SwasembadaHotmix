@@ -40,12 +40,39 @@
     function totalPeriodsForMember(memberId){const count=state.plans.filter(plan=>plan.memberId===memberId).length,member=state.members.find(item=>item.id===memberId);return count||(member?termCount(member):0);}
     function historyPeriodLabel(payment){const total=totalPeriodsForMember(payment.memberId);return payment.period?`periode ${payment.period} dari ${total}`:`belum melunasi periode penuh dari ${total}`;}
     function refreshHistoryMembers(){const select=el("historyMember"),selected=state.members.some(member=>member.id===state.historyMember)?state.historyMember:"";state.historyMember=selected;select.innerHTML=`<option value="">Semua Anggota</option>`+[...state.members].sort((a,b)=>String(a.noRumah).localeCompare(String(b.noRumah),"id",{numeric:true})||String(a.nama).localeCompare(String(b.nama),"id")).map(member=>`<option value="${esc(member.id)}">${esc(member.nama)} · Rumah ${esc(member.noRumah)}</option>`).join("");select.value=selected;}
+    function initialMemberCost(member) {
+      return member?.costAdjustment?.initialCost ?? Number(member?.totalBiaya || 0);
+    }
     function scheduledObligation(member) {
-      const adjustment = member.costAdjustment;
-      return adjustment?.adjustedCost ?? Number(member.totalBiaya || 0);
+      return member?.costAdjustment?.adjustedCost ?? initialMemberCost(member);
+    }
+    function billingTotals(members) {
+      const totals = {initialCost: 0, adjustedCost: 0, paid: 0, remaining: 0};
+      for (const member of members) {
+        const adjustedCost = scheduledObligation(member);
+        const paid = paidFor(member.id);
+        totals.initialCost += initialMemberCost(member);
+        totals.adjustedCost += adjustedCost;
+        totals.paid += paid;
+        totals.remaining += Math.max(0, adjustedCost - paid);
+      }
+      return totals;
+    }
+    function installmentTermLabel(member) {
+      if (!member) return "-";
+      if (member.costAdjustment) {
+        if (member.planType === "Bayar Penuh") return "Bayar Penuh";
+        return `${state.plans.filter(plan => plan.memberId === member.id).length} Periode`;
+      }
+      return String(member.lamaAngsuran || "").trim() || `${termCount(member)} Bulan`;
     }
     function partialInstallmentCredit(totalPaid, obligation, tailCredit) {
       return Math.max(0, tailCredit - Math.max(0, totalPaid - obligation));
+    }
+    function paymentAmountLimit(member, editId) {
+      const remaining = scheduledObligation(member) - paymentTotalFor(member.id, editId);
+      const previous = state.payments.find(payment => payment.id === editId && payment.memberId === member.id);
+      return Math.max(0, remaining, Number(previous?.amount || 0));
     }
     function generatePlans(member,type=member.planType||defaultPlanType(member)){
       const total = scheduledObligation(member);
