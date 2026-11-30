@@ -40,8 +40,31 @@
     function totalPeriodsForMember(memberId){const count=state.plans.filter(plan=>plan.memberId===memberId).length,member=state.members.find(item=>item.id===memberId);return count||(member?termCount(member):0);}
     function historyPeriodLabel(payment){const total=totalPeriodsForMember(payment.memberId);return payment.period?`periode ${payment.period} dari ${total}`:`belum melunasi periode penuh dari ${total}`;}
     function refreshHistoryMembers(){const select=el("historyMember"),selected=state.members.some(member=>member.id===state.historyMember)?state.historyMember:"";state.historyMember=selected;select.innerHTML=`<option value="">Semua Anggota</option>`+[...state.members].sort((a,b)=>String(a.noRumah).localeCompare(String(b.noRumah),"id",{numeric:true})||String(a.nama).localeCompare(String(b.nama),"id")).map(member=>`<option value="${esc(member.id)}">${esc(member.nama)} · Rumah ${esc(member.noRumah)}</option>`).join("");select.value=selected;}
+    function scheduledObligation(member) {
+      const adjustment = member.costAdjustment;
+      return adjustment ? adjustment.initialCost - adjustment.aid : Number(member.totalBiaya || 0);
+    }
+    function partialInstallmentCredit(totalPaid, obligation, tailCredit) {
+      return Math.max(0, tailCredit - Math.max(0, totalPaid - obligation));
+    }
     function generatePlans(member,type=member.planType||defaultPlanType(member)){
-      const count=type==="Bayar Penuh"?1:termCount({...member,planType:type}),total=Number(member.totalBiaya||0),nominal=Number(member.nominalAngsuran||0);let amounts=Array(count).fill(nominal);if(count===1)amounts=[total];else{amounts[count-1]=total-nominal*(count-1);if(amounts[count-1]<=0){const base=Math.floor(total/count);amounts=Array(count).fill(base);amounts[count-1]=total-base*(count-1);}}
+      const total = scheduledObligation(member);
+      const nominal = Number(member.nominalAngsuran || 0);
+      let amounts;
+      if (member.costAdjustment) {
+        const regular = type === "Bayar Penuh" ? total : nominal || total;
+        amounts = total > 0 ? Array.from({length: Math.ceil(total / regular)},
+          (_, index) => Math.min(regular, total - index * regular)) : [];
+      } else {
+        const count = type === "Bayar Penuh" ? 1 : termCount({...member, planType: type});
+        amounts = Array(count).fill(nominal);
+        amounts[count - 1] = total - nominal * (count - 1);
+        if (amounts[count - 1] <= 0) {
+          const base = Math.floor(total / count);
+          amounts.fill(base);
+          amounts[count - 1] = total - base * (count - 1);
+        }
+      }
       return amounts.map((amount,index)=>({id:`REN-${member.id}-${String(index+1).padStart(2,"0")}`,memberId:member.id,type,sequence:index+1,dueMonth:addMonths(DEFAULT_PROGRAM_START_MONTH,index),dueLabel:member.tanggalAngsuran||"Belum ditentukan",amount,note:type==="Custom"?"Pembayaran dapat berbeda; nominal rencana tetap dan selisih dialokasikan kumulatif.":""}));
     }
     function planAllocations(ignorePaymentId="",asOfMonth=""){const result=new Map(),groups=new Map();state.plans.forEach(plan=>{if(!groups.has(plan.memberId))groups.set(plan.memberId,[]);groups.get(plan.memberId).push(plan);});for(const [memberId,plans] of groups){const profile=allocationProfile(memberId,paymentTotalFor(memberId,ignorePaymentId,asOfMonth)),effectiveAmounts=effectivePlanAmounts(memberId,ignorePaymentId,asOfMonth);plans.sort((a,b)=>Number(a.sequence)-Number(b.sequence)).forEach((plan,index)=>{const original=Number(plan.amount||0),planned=Math.max(0,Number(effectiveAmounts.get(plan.id)||0)),dpReduction=Math.max(0,original-planned),allocated=index<profile.fullCount?original:0,remaining=index<profile.fullCount?0:planned,status=index<profile.fullCount?"Lunas":planned<=0&&dpReduction>0?"Disesuaikan Lebih Bayar":"Belum Dibayar";result.set(plan.id,{original,planned,dpReduction,allocated,remaining,status});});}return result;}

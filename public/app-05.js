@@ -4,9 +4,12 @@
       return `<tr>
         <th rowspan="2">No.</th>
         <th rowspan="2">Nama / No. Rumah</th>
+        <th rowspan="2" class="matrix-summary">Total Biaya Awal</th>
+        <th rowspan="2" class="matrix-summary">Dana Bantuan</th>
         <th rowspan="2" class="matrix-summary">Total Kewajiban</th>
         <th rowspan="2" class="matrix-summary">Total Sudah Mengangsur</th>
         <th rowspan="2" class="matrix-summary">Sisa Angsuran</th>
+        <th rowspan="2" class="matrix-summary">Dana Lebih</th>
         <th colspan="${periodCount}">ANGSURAN KE-</th>
       </tr>`;
     }
@@ -16,17 +19,17 @@
       if (!plan) return '<td class="installment-na">&mdash;</td>';
       const paid = Number(allocations.get(plan.id)?.allocated || 0);
       if (paid > 0) return `<td class="installment-paid money">${angka(paid)}</td>`;
-      if (period === row.lastPeriod && row.excess > 0) {
-        return `<td class="installment-excess money" title="Dana lebih pada angsuran terakhir">${angka(row.excess)}</td>`;
+      if (period === row.lastPeriod && row.partialCredit > 0) {
+        return `<td class="installment-excess money" title="Pembayaran sebagian pada angsuran terakhir">${angka(row.partialCredit)}</td>`;
       }
       return "<td></td>";
     }
 
     function renderInstallmentPrintPages(rows, allocations, maxPeriods) {
-      const pageSize = 12;
+      const pageSize = 8;
       const pageCount = Math.ceil(maxPeriods / pageSize);
       const updated = new Date().toLocaleString("id-ID");
-      const colgroup = '<col style="width:3%"><col style="width:16%"><col style="width:10%"><col style="width:11%"><col style="width:9%">' +
+      const colgroup = '<col style="width:3%"><col style="width:15%">' + '<col style="width:8%">'.repeat(6) +
         '<col style="width:4.25%">'.repeat(pageSize);
 
       el("installmentMatrixPrintPages").innerHTML = Array.from({length: pageCount}, (_, pageIndex) => {
@@ -34,16 +37,19 @@
         const end = Math.min(maxPeriods, start + pageSize - 1);
         const periods = Array.from({length: pageSize}, (_, index) => start + index);
         const body = rows.map((row, index) => {
-          const {member, totalPaid, remaining} = row;
+          const {member, initialCost, aid, obligation, totalPaid, remaining, overpayment} = row;
           const cells = periods.map(period => period <= maxPeriods
             ? installmentPeriodCell(row, period, allocations)
             : "<td></td>").join("");
           return `<tr>
             <td>${index + 1}</td>
             <td><strong>${esc(member.nama)}</strong><br>No. ${esc(member.noRumah)}</td>
-            <td class="money">${angka(member.totalBiaya)}</td>
+            <td class="money">${angka(initialCost)}</td>
+            <td class="money">${angka(aid)}</td>
+            <td class="money">${angka(obligation)}</td>
             <td class="money"><strong>${angka(totalPaid)}</strong></td>
             <td class="money">${angka(remaining)}</td>
+            <td class="money">${angka(overpayment)}</td>
             ${cells}
           </tr>`;
         }).join("");
@@ -52,55 +58,67 @@
             <div>
               <h4>Laporan Angsuran Anggota — Periode ${start}–${end}</h4>
               <p>RT 01 / RW 14 Cendrawasih · Wilayah Atas · Diperbarui ${esc(updated)}</p>
-              <p>Sel kuning menunjukkan dana lebih pada angsuran terakhir.</p>
+              <p>Sel periode kuning menunjukkan pembayaran sebagian pada angsuran terakhir.</p>
             </div>
             <p>Halaman ${pageIndex + 1} dari ${pageCount}</p>
           </div>
           <table class="matrix-print-table">
             <colgroup>${colgroup}</colgroup>
             <thead>${installmentPeriodHeader(pageSize)}<tr>${periods.map(period => `<th>${period <= maxPeriods ? period : ""}</th>`).join("")}</tr></thead>
-            <tbody>${body || `<tr><td colspan="${pageSize + 5}">Belum ada anggota aktif.</td></tr>`}</tbody>
+            <tbody>${body || `<tr><td colspan="${pageSize + 8}">Belum ada anggota aktif.</td></tr>`}</tbody>
           </table>
         </section>`;
       }).join("");
     }
 
-    function renderInstallmentMatrix() {
+    function installmentReportData() {
       const {members, allocations, plansByMember, maxPeriods} = installmentMatrixData();
       let paidCount = 0;
       let excessTotal = 0;
       const rows = members.map(member => {
+        const initialCost = member.costAdjustment?.initialCost ?? Number(member.totalBiaya || 0);
+        const aid = member.costAdjustment?.aid ?? 0;
+        const obligation = scheduledObligation(member);
         const totalPaid = paidFor(member.id);
-        const remaining = Math.max(0, Number(member.totalBiaya || 0) - totalPaid);
+        const remaining = Math.max(0, obligation - totalPaid);
+        const overpayment = Math.max(0, totalPaid - obligation);
         const profile = allocationProfile(member.id, totalPaid);
         const plans = plansByMember.get(member.id) || new Map();
         const lastPeriod = Number(profile.plans.at(-1)?.sequence || 0);
-        const excess = profile.tailCredit;
-        excessTotal += excess;
+        const partialCredit = partialInstallmentCredit(totalPaid, obligation, profile.tailCredit);
+        excessTotal += overpayment;
         for (const plan of plans.values()) {
           if (Number(allocations.get(plan.id)?.allocated || 0) > 0) paidCount++;
         }
-        return {member, totalPaid, remaining, plans, lastPeriod, excess};
+        return {member, initialCost, aid, obligation, totalPaid, remaining, overpayment, plans, lastPeriod, partialCredit};
       });
       const periodCount = Math.max(maxPeriods, ...rows.map(row => row.lastPeriod));
+      return {rows, periodCount, allocations, paidCount, excessTotal};
+    }
+
+    function renderInstallmentMatrix() {
+      const {rows, periodCount, allocations, paidCount, excessTotal} = installmentReportData();
       const periods = Array.from({length: periodCount}, (_, index) => index + 1);
       el("installmentMatrixHead").innerHTML = installmentPeriodHeader(periodCount) +
         `<tr>${periods.map(period => `<th>${period}</th>`).join("")}</tr>`;
       el("installmentMatrixRows").innerHTML = rows.map((row, index) => {
-        const {member, totalPaid, remaining} = row;
+        const {member, initialCost, aid, obligation, totalPaid, remaining, overpayment} = row;
         const cells = periods.map(period => installmentPeriodCell(row, period, allocations)).join("");
         return `<tr>
           <td>${index + 1}</td>
           <td><strong>${esc(member.nama)}</strong><br><small>No. Rumah ${esc(member.noRumah)}</small></td>
-          <td class="matrix-summary money">${rupiah(member.totalBiaya)}</td>
+          <td class="matrix-summary money">${rupiah(initialCost)}</td>
+          <td class="matrix-summary money">${rupiah(aid)}</td>
+          <td class="matrix-summary money">${rupiah(obligation)}</td>
           <td class="matrix-summary money"><strong>${rupiah(totalPaid)}</strong></td>
           <td class="matrix-summary money">${rupiah(remaining)}</td>
+          <td class="matrix-summary money">${rupiah(overpayment)}</td>
           ${cells}
         </tr>`;
-      }).join("") || `<tr><td class="empty" colspan="${periodCount + 5}">Belum ada anggota aktif.</td></tr>`;
+      }).join("") || `<tr><td class="empty" colspan="${periodCount + 8}">Belum ada anggota aktif.</td></tr>`;
       el("installmentMatrixMemberCount").textContent = `${rows.length} anggota`;
       el("installmentMatrixPaidCount").textContent = `${paidCount} periode lunas`;
-      el("installmentMatrixExcessTotal").textContent = `Dana lebih ${rupiah(excessTotal)} · kuning pada angsuran terakhir`;
+      el("installmentMatrixExcessTotal").textContent = `Dana lebih ${rupiah(excessTotal)}`;
       el("installmentMatrixPrintDate").textContent = new Date().toLocaleString("id-ID");
       renderInstallmentPrintPages(rows, allocations, periodCount);
     }
@@ -111,5 +129,9 @@
     function renderPlans(){
       const q=el("planSearch").value.trim().toLowerCase(),memberFilter=el("planMemberFilter").value,typeFilter=el("planTypeFilter").value,allocations=planAllocations();const plans=[...state.plans].sort((a,b)=>String(a.memberId).localeCompare(String(b.memberId))||Number(a.sequence)-Number(b.sequence)).filter(plan=>{const m=state.members.find(x=>x.id===plan.memberId);return (!memberFilter||plan.memberId===memberFilter)&&(!typeFilter||plan.type===typeFilter)&&[plan.id,plan.memberId,m?.nama,m?.noRumah].join(" ").toLowerCase().includes(q)});
       el("planRows").innerHTML=plans.length?plans.map(plan=>{const m=state.members.find(x=>x.id===plan.memberId),a=allocations.get(plan.id)||{planned:Number(plan.amount||0),dpReduction:0,allocated:0,remaining:Number(plan.amount||0),status:"Belum Dibayar"},adjustment=a.dpReduction>0?`<br><small>Custom Pembayaran mengurangi ${rupiah(a.dpReduction)} dari nominal awal ${rupiah(plan.amount)}</small>`:"",statusClassName=a.status==="Disesuaikan Custom"?"paid":statusClass(a.status==="Belum Dibayar"?"Belum Bayar":a.status);return `<tr><td><strong>${esc(m?.nama||plan.memberId)}</strong><br><small>Rumah ${esc(m?.noRumah||"-")} &middot; ${esc(plan.id)}</small></td><td><span class="status ${plan.type==="Custom"?"partial":plan.type==="Bayar Penuh"?"paid":""}">${esc(plan.type)}</span></td><td>${esc(plan.sequence)}</td><td>${esc(monthLabel(plan.dueMonth))}</td><td>${esc(plan.dueLabel)}</td><td class="money"><strong>${rupiah(a.planned)}</strong>${adjustment}</td><td class="money">${rupiah(a.allocated)}</td><td class="money">${rupiah(a.remaining)}</td><td><span class="status ${statusClassName}">${a.status}</span></td><td><div class="actions"><button class="btn small" data-action="edit-plan" data-id="${esc(plan.id)}">Ubah</button><button class="btn small danger" data-action="delete-plan" data-id="${esc(plan.id)}">Hapus</button></div></td></tr>`}).join(""):"<tr><td class='empty' colspan='10'>Tidak ada rencana yang cocok.</td></tr>";
-      const selected=memberFilter?state.members.find(m=>m.id===memberFilter):null,controlMembers=selected?[selected]:state.members,target=controlMembers.reduce((sum,member)=>sum+Math.max(0,Number(member.totalBiaya||0)-downPaymentFor(member.id)),0),planned=state.plans.filter(plan=>!selected||plan.memberId===selected.id).reduce((sum,plan)=>sum+Number(allocations.get(plan.id)?.planned||0),0),excessTotal=controlMembers.reduce((sum,member)=>sum+downPaymentFor(member.id),0),diff=target-planned;el("planControlNote").textContent=`Kontrol ${selected?selected.nama:"seluruh anggota"}: Sisa lebih bayar ${rupiah(excessTotal)}, pokok setelah pengurangan akhir ${rupiah(target)}, total rencana setelah penyesuaian ${rupiah(planned)}, selisih ${rupiah(diff)}${diff===0?" - sesuai.":" - perlu koreksi."}`;
+      const selected=memberFilter?state.members.find(m=>m.id===memberFilter):null,controlMembers=selected?[selected]:state.members,target=controlMembers.reduce((sum, member) => {
+        const obligation = scheduledObligation(member);
+        const credit = partialInstallmentCredit(paidFor(member.id), obligation, downPaymentFor(member.id));
+        return sum + Math.max(0, obligation - credit);
+      }, 0),planned=state.plans.filter(plan=>!selected||plan.memberId===selected.id).reduce((sum,plan)=>sum+Number(allocations.get(plan.id)?.planned||0),0),excessTotal=controlMembers.reduce((sum,member)=>sum+downPaymentFor(member.id),0),diff=target-planned;el("planControlNote").textContent=`Kontrol ${selected?selected.nama:"seluruh anggota"}: Sisa lebih bayar ${rupiah(excessTotal)}, pokok setelah pengurangan akhir ${rupiah(target)}, total rencana setelah penyesuaian ${rupiah(planned)}, selisih ${rupiah(diff)}${diff===0?" - sesuai.":" - perlu koreksi."}`;
     }
