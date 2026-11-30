@@ -42,7 +42,7 @@
     function refreshHistoryMembers(){const select=el("historyMember"),selected=state.members.some(member=>member.id===state.historyMember)?state.historyMember:"";state.historyMember=selected;select.innerHTML=`<option value="">Semua Anggota</option>`+[...state.members].sort((a,b)=>String(a.noRumah).localeCompare(String(b.noRumah),"id",{numeric:true})||String(a.nama).localeCompare(String(b.nama),"id")).map(member=>`<option value="${esc(member.id)}">${esc(member.nama)} · Rumah ${esc(member.noRumah)}</option>`).join("");select.value=selected;}
     function scheduledObligation(member) {
       const adjustment = member.costAdjustment;
-      return adjustment ? adjustment.initialCost - adjustment.aid : Number(member.totalBiaya || 0);
+      return adjustment?.adjustedCost ?? Number(member.totalBiaya || 0);
     }
     function partialInstallmentCredit(totalPaid, obligation, tailCredit) {
       return Math.max(0, tailCredit - Math.max(0, totalPaid - obligation));

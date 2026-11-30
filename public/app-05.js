@@ -5,8 +5,9 @@
         <th rowspan="2">No.</th>
         <th rowspan="2">Nama / No. Rumah</th>
         <th rowspan="2" class="matrix-summary">Total Biaya Awal</th>
-        <th rowspan="2" class="matrix-summary">Dana Bantuan</th>
-        <th rowspan="2" class="matrix-summary">Total Kewajiban</th>
+        <th rowspan="2" class="matrix-summary">Biaya Pokok Disesuaikan</th>
+        <th rowspan="2" class="matrix-summary">Biaya Tambahan Area Kosong</th>
+        <th rowspan="2" class="matrix-summary">Total Biaya Disesuaikan</th>
         <th rowspan="2" class="matrix-summary">Total Sudah Mengangsur</th>
         <th rowspan="2" class="matrix-summary">Sisa Angsuran</th>
         <th rowspan="2" class="matrix-summary">Dana Lebih</th>
@@ -26,18 +27,18 @@
     }
 
     function renderInstallmentPrintPages(rows, allocations, maxPeriods) {
-      const pageSize = 8;
+      const pageSize = 7;
       const pageCount = Math.ceil(maxPeriods / pageSize);
       const updated = new Date().toLocaleString("id-ID");
-      const colgroup = '<col style="width:3%"><col style="width:15%">' + '<col style="width:8%">'.repeat(6) +
-        '<col style="width:4.25%">'.repeat(pageSize);
+      const colgroup = '<col style="width:3%"><col style="width:13%">' + '<col style="width:8%">'.repeat(7) +
+        '<col style="width:4%">'.repeat(pageSize);
 
       el("installmentMatrixPrintPages").innerHTML = Array.from({length: pageCount}, (_, pageIndex) => {
         const start = pageIndex * pageSize + 1;
         const end = Math.min(maxPeriods, start + pageSize - 1);
         const periods = Array.from({length: pageSize}, (_, index) => start + index);
         const body = rows.map((row, index) => {
-          const {member, initialCost, aid, obligation, totalPaid, remaining, overpayment} = row;
+          const {member, initialCost, baseCost, vacantAreaCost, obligation, totalPaid, remaining, overpayment} = row;
           const cells = periods.map(period => period <= maxPeriods
             ? installmentPeriodCell(row, period, allocations)
             : "<td></td>").join("");
@@ -45,7 +46,8 @@
             <td>${index + 1}</td>
             <td><strong>${esc(member.nama)}</strong><br>No. ${esc(member.noRumah)}</td>
             <td class="money">${angka(initialCost)}</td>
-            <td class="money">${angka(aid)}</td>
+            <td class="money">${baseCost == null ? "&mdash;" : angka(baseCost)}</td>
+            <td class="money">${vacantAreaCost == null ? "&mdash;" : angka(vacantAreaCost)}</td>
             <td class="money">${angka(obligation)}</td>
             <td class="money"><strong>${angka(totalPaid)}</strong></td>
             <td class="money">${angka(remaining)}</td>
@@ -65,7 +67,7 @@
           <table class="matrix-print-table">
             <colgroup>${colgroup}</colgroup>
             <thead>${installmentPeriodHeader(pageSize)}<tr>${periods.map(period => `<th>${period <= maxPeriods ? period : ""}</th>`).join("")}</tr></thead>
-            <tbody>${body || `<tr><td colspan="${pageSize + 8}">Belum ada anggota aktif.</td></tr>`}</tbody>
+            <tbody>${body || `<tr><td colspan="${pageSize + 9}">Belum ada anggota aktif.</td></tr>`}</tbody>
           </table>
         </section>`;
       }).join("");
@@ -77,7 +79,8 @@
       let excessTotal = 0;
       const rows = members.map(member => {
         const initialCost = member.costAdjustment?.initialCost ?? Number(member.totalBiaya || 0);
-        const aid = member.costAdjustment?.aid ?? 0;
+        const baseCost = member.costAdjustment?.baseCost ?? null;
+        const vacantAreaCost = member.costAdjustment?.vacantAreaCost ?? null;
         const obligation = scheduledObligation(member);
         const totalPaid = paidFor(member.id);
         const remaining = Math.max(0, obligation - totalPaid);
@@ -90,7 +93,7 @@
         for (const plan of plans.values()) {
           if (Number(allocations.get(plan.id)?.allocated || 0) > 0) paidCount++;
         }
-        return {member, initialCost, aid, obligation, totalPaid, remaining, overpayment, plans, lastPeriod, partialCredit};
+        return {member, initialCost, baseCost, vacantAreaCost, obligation, totalPaid, remaining, overpayment, plans, lastPeriod, partialCredit};
       });
       const periodCount = Math.max(maxPeriods, ...rows.map(row => row.lastPeriod));
       return {rows, periodCount, allocations, paidCount, excessTotal};
@@ -102,20 +105,21 @@
       el("installmentMatrixHead").innerHTML = installmentPeriodHeader(periodCount) +
         `<tr>${periods.map(period => `<th>${period}</th>`).join("")}</tr>`;
       el("installmentMatrixRows").innerHTML = rows.map((row, index) => {
-        const {member, initialCost, aid, obligation, totalPaid, remaining, overpayment} = row;
+        const {member, initialCost, baseCost, vacantAreaCost, obligation, totalPaid, remaining, overpayment} = row;
         const cells = periods.map(period => installmentPeriodCell(row, period, allocations)).join("");
         return `<tr>
           <td>${index + 1}</td>
           <td><strong>${esc(member.nama)}</strong><br><small>No. Rumah ${esc(member.noRumah)}</small></td>
           <td class="matrix-summary money">${rupiah(initialCost)}</td>
-          <td class="matrix-summary money">${rupiah(aid)}</td>
+          <td class="matrix-summary money">${baseCost == null ? "&mdash;" : rupiah(baseCost)}</td>
+          <td class="matrix-summary money">${vacantAreaCost == null ? "&mdash;" : rupiah(vacantAreaCost)}</td>
           <td class="matrix-summary money">${rupiah(obligation)}</td>
           <td class="matrix-summary money"><strong>${rupiah(totalPaid)}</strong></td>
           <td class="matrix-summary money">${rupiah(remaining)}</td>
           <td class="matrix-summary money">${rupiah(overpayment)}</td>
           ${cells}
         </tr>`;
-      }).join("") || `<tr><td class="empty" colspan="${periodCount + 8}">Belum ada anggota aktif.</td></tr>`;
+      }).join("") || `<tr><td class="empty" colspan="${periodCount + 9}">Belum ada anggota aktif.</td></tr>`;
       el("installmentMatrixMemberCount").textContent = `${rows.length} anggota`;
       el("installmentMatrixPaidCount").textContent = `${paidCount} periode lunas`;
       el("installmentMatrixExcessTotal").textContent = `Dana lebih ${rupiah(excessTotal)}`;

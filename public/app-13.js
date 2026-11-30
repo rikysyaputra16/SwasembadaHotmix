@@ -21,8 +21,8 @@
       const wb=buildWorkbookV113(),memberRows=state.members.map(member=>{const single=singleReminderDetails(member),combined=reminderDetails(member);return {"ID Anggota":member.id,"Nama":member.nama,"No. Rumah":member.noRumah,"No. HP":member.noHp,"Total Biaya":Number(member.totalBiaya),"Nominal Angsuran":Number(member.nominalAngsuran),"Lama Angsuran":member.lamaAngsuran,"Jenis Angsuran":member.planType||defaultPlanType(member),"Tanggal Angsuran":installmentDate(member),"Catatan Awal":member.catatan,"Petugas":member.petugas,"Pendamping":member.pendamping,"Aktif":member.aktif,"Total Terbayar":single.totalPaid,"Sisa Tagihan":single.remaining,"Status Pembayaran":statusFor(member),"Tagihan Berikutnya":single.nextLabel,"Dana Lebih":single.excess,"Template Pengingat WA":reminderText(member,combined)};});
       const memberHeaders=["ID Anggota","Nama","No. Rumah","No. HP","Total Biaya","Nominal Angsuran","Lama Angsuran","Jenis Angsuran","Tanggal Angsuran","Catatan Awal","Petugas","Pendamping","Aktif","Total Terbayar","Sisa Tagihan","Status Pembayaran","Tagihan Berikutnya","Dana Lebih","Template Pengingat WA"],wsMembers=XLSX.utils.json_to_sheet(memberRows,{header:memberHeaders});wsMembers["!autofilter"]={ref:`A1:S${Math.max(2,memberRows.length+1)}`};wsMembers["!cols"]=[{wch:13},{wch:30},{wch:11},{wch:25},{wch:16},{wch:17},{wch:16},{wch:17},{wch:17},{wch:46},{wch:18},{wch:24},{wch:8},{wch:18},{wch:18},{wch:18},{wch:28},{wch:18},{wch:100}];replaceSheet(wb,"Anggota",wsMembers);
       const {rows: reportRows, periodCount, allocations} = installmentReportData();
-      const summaryColumns = ["NO", "NAMA / NO. RUMAH", "TOTAL BIAYA AWAL", "DANA BANTUAN",
-        "TOTAL KEWAJIBAN", "TOTAL SUDAH MENGANGSUR", "SISA ANGSURAN", "DANA LEBIH"];
+      const summaryColumns = ["NO", "NAMA / NO. RUMAH", "TOTAL BIAYA AWAL", "BIAYA POKOK DISESUAIKAN",
+        "BIAYA TAMBAHAN AREA KOSONG", "TOTAL BIAYA DISESUAIKAN", "TOTAL SUDAH MENGANGSUR", "SISA ANGSURAN", "DANA LEBIH"];
       const firstPeriodColumn = summaryColumns.length;
       const lastPeriodColumn = firstPeriodColumn + periodCount - 1;
       const periods = Array.from({length: periodCount}, (_, index) => index + 1);
@@ -32,7 +32,7 @@
         [...summaryColumns.map(() => ""), ...periods],
       ];
       reportRows.forEach((row, index) => {
-        const {member, initialCost, aid, obligation, totalPaid, remaining, overpayment} = row;
+        const {member, initialCost, baseCost, vacantAreaCost, obligation, totalPaid, remaining, overpayment} = row;
         const values = periods.map(period => {
           const plan = row.plans.get(period);
           if (!plan) return "-";
@@ -40,7 +40,7 @@
           return paid || (period === row.lastPeriod && row.partialCredit > 0 ? row.partialCredit : "");
         });
         rows.push([index + 1, `${member.nama} - No. Rumah ${member.noRumah}`,
-          initialCost, aid, obligation, totalPaid, remaining, overpayment, ...values]);
+          initialCost, baseCost ?? "", vacantAreaCost ?? "", obligation, totalPaid, remaining, overpayment, ...values]);
       });
       const wsMatrix = XLSX.utils.aoa_to_sheet(rows);
       wsMatrix["!merges"] = [
@@ -48,7 +48,7 @@
         ...summaryColumns.map((_, index) => ({s:{r:1,c:index}, e:{r:2,c:index}})),
         {s:{r:1,c:firstPeriodColumn}, e:{r:1,c:lastPeriodColumn}},
       ];
-      wsMatrix["!cols"] = [{wch:6}, {wch:42}, {wch:20}, {wch:17}, {wch:20}, {wch:24}, {wch:20}, {wch:17},
+      wsMatrix["!cols"] = [{wch:6}, {wch:42}, {wch:20}, {wch:27}, {wch:29}, {wch:24}, {wch:24}, {wch:20}, {wch:17},
         ...periods.map(() => ({wch:13}))];
       for (let rowIndex = 3; rowIndex < rows.length; rowIndex++) {
         for (let colIndex = 2; colIndex <= lastPeriodColumn; colIndex++) {
@@ -57,6 +57,6 @@
         }
       }
       replaceSheet(wb,"Laporan Angsuran",wsMatrix);
-      if(wb.Sheets.Panduan){const guide=XLSX.utils.sheet_to_json(wb.Sheets.Panduan,{header:1,defval:""}),rules={"Pengingat WhatsApp":"Menu Data Anggota menyediakan template profesional berisi tagihan berikutnya, total mengangsur, total kewajiban, sisa tagihan, dan dana lebih; pesan dapat disalin atau dibuka langsung di WhatsApp.","Kolom laporan angsuran":"Laporan Angsuran menampilkan biaya awal, Dana Bantuan, kewajiban, pembayaran, sisa angsuran, dan Dana Lebih sebelum rincian periode.","Dana lebih":"Dana Lebih pada Laporan Angsuran adalah jumlah pembayaran yang melebihi kewajiban setelah Dana Bantuan."};Object.entries(rules).forEach(([key,value])=>{const row=guide.find(item=>String(item[0]).trim()===key);if(row)row[1]=value;else guide.push([key,value]);});const wsGuide=XLSX.utils.aoa_to_sheet(guide);wsGuide["!cols"]=[{wch:28},{wch:118}];replaceSheet(wb,"Panduan",wsGuide);}
-      const metadata=XLSX.utils.sheet_to_json(wb.Sheets.Metadata,{header:1,defval:""}),metadataRules={"Versi Aplikasi":APP_VERSION,"Template Pengingat WhatsApp":"Aktif","Kolom Ringkasan Laporan Angsuran":"Total Biaya Awal; Dana Bantuan; Total Kewajiban; Total Sudah Mengangsur; Sisa Angsuran; Dana Lebih","Definisi Dana Lebih":"Pada Laporan Angsuran: kelebihan pembayaran di atas kewajiban setelah Dana Bantuan"};Object.entries(metadataRules).forEach(([key,value])=>{const row=metadata.find(item=>String(item[0]).trim()===key);if(row)row[1]=value;else metadata.push([key,value]);});const wsMetadata=XLSX.utils.aoa_to_sheet(metadata);wsMetadata["!cols"]=[{wch:38},{wch:118}];replaceSheet(wb,"Metadata",wsMetadata);sourceWorkbook=wb;return wb;
+      if(wb.Sheets.Panduan){const guide=XLSX.utils.sheet_to_json(wb.Sheets.Panduan,{header:1,defval:""}),rules={"Pengingat WhatsApp":"Menu Data Anggota menyediakan template profesional berisi tagihan berikutnya, total mengangsur, total kewajiban, sisa tagihan, dan dana lebih; pesan dapat disalin atau dibuka langsung di WhatsApp.","Kolom laporan angsuran":"Laporan Angsuran menampilkan biaya awal, rincian biaya, total biaya disesuaikan, pembayaran, sisa angsuran, dan Dana Lebih sebelum rincian periode.","Dana lebih":"Dana Lebih pada Laporan Angsuran adalah jumlah pembayaran yang melebihi total biaya disesuaikan."};Object.entries(rules).forEach(([key,value])=>{const row=guide.find(item=>String(item[0]).trim()===key);if(row)row[1]=value;else guide.push([key,value]);});const wsGuide=XLSX.utils.aoa_to_sheet(guide);wsGuide["!cols"]=[{wch:28},{wch:118}];replaceSheet(wb,"Panduan",wsGuide);}
+      const metadata=XLSX.utils.sheet_to_json(wb.Sheets.Metadata,{header:1,defval:""}),metadataRules={"Versi Aplikasi":APP_VERSION,"Template Pengingat WhatsApp":"Aktif","Kolom Ringkasan Laporan Angsuran":"Total Biaya Awal; Biaya Pokok Disesuaikan; Biaya Tambahan Area Kosong; Total Biaya Disesuaikan; Total Sudah Mengangsur; Sisa Angsuran; Dana Lebih","Definisi Dana Lebih":"Pada Laporan Angsuran: kelebihan pembayaran di atas total biaya disesuaikan"};Object.entries(metadataRules).forEach(([key,value])=>{const row=metadata.find(item=>String(item[0]).trim()===key);if(row)row[1]=value;else metadata.push([key,value]);});const wsMetadata=XLSX.utils.aoa_to_sheet(metadata);wsMetadata["!cols"]=[{wch:38},{wch:118}];replaceSheet(wb,"Metadata",wsMetadata);sourceWorkbook=wb;return wb;
     }

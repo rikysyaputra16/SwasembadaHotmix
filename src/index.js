@@ -154,7 +154,8 @@ function paymentStatement(db, p) {
 async function bootstrap(env) {
   const [membersResult, plansResult, paymentsResult, settingsResult] = await env.DB.batch([
     env.DB.prepare(`
-      SELECT m.*, a.initial_cost AS report_initial_cost, a.aid_amount
+      SELECT m.*, a.initial_cost AS report_initial_cost, a.adjusted_cost,
+             a.adjusted_base_cost, a.vacant_area_cost
       FROM members m
       LEFT JOIN member_cost_adjustments a ON a.member_id = m.id
       ORDER BY CAST(REPLACE(m.house_no,'/','') AS INTEGER), m.house_no, m.name
@@ -172,7 +173,9 @@ async function bootstrap(env) {
     totalBiaya: Number(r.total_cost || 0),
     costAdjustment: r.report_initial_cost == null ? null : {
       initialCost: Number(r.report_initial_cost),
-      aid: Number(r.aid_amount),
+      adjustedCost: Number(r.adjusted_cost),
+      baseCost: r.adjusted_base_cost == null ? null : Number(r.adjusted_base_cost),
+      vacantAreaCost: r.vacant_area_cost == null ? null : Number(r.vacant_area_cost),
     },
     nominalAngsuran: Number(r.installment_amount || 0),
     lamaAngsuran: r.installment_term || "",
